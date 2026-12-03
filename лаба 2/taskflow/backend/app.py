@@ -1,73 +1,64 @@
 
-# учебная версия API: CRUD задач
-
 from pathlib import Path
 
 from flask import Flask, jsonify, request
-from models import Project, Task, db
+
+from models import Project, Task, Comment, db
 
 
-backend_dir = Path(__file__).resolve().parent
-instance_dir = backend_dir / "instance"
-instance_dir.mkdir(exist_ok=True)
+app = Flask(__name__)
 
-app = Flask(
-    __name__,
-    instance_path=str(instance_dir)
+# Настройка базы данных SQLite
+instance_dir = Path(app.instance_path)
+instance_dir.mkdir(parents=True, exist_ok=True)
+
+app.config["SQLALCHEMY_DATABASE_URI"] = (
+    f"sqlite:///{instance_dir / 'taskflow.db'}"
 )
-
-app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///taskflow.db"
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
 db.init_app(app)
 
 
+# Допустимые статусы задач
+ALLOWED_STATUSES = {"open", "in_progress", "done"}
+
+
+# Создание таблиц базы данных
 def init_database():
     with app.app_context():
         db.create_all()
 
-        script = Path(__file__).with_name("schema.sql").read_text(
-            encoding="utf-8"
-        )
 
-        connection = db.engine.raw_connection()
-        try:
-            connection.executescript(script)
-            connection.commit()
-        finally:
-            connection.close()
-
-
-init_database()
-
-
-# Разрешённые статусы задач
-ALLOWED_STATUSES = {"open", "in_progress", "done"}
-
-
-# Преобразование задачи в JSON
+# Преобразование задачи в словарь
 def task_to_dict(task):
     return {
         "id": task.id,
         "title": task.title,
         "status": task.status,
         "project_id": task.project_id,
+        "created_at": (
+            task.created_at.isoformat() if task.created_at else None
+        ),
+        "updated_at": (
+            task.updated_at.isoformat() if task.updated_at else None
+        )
     }
 
 
-# Формирование JSON-ошибки
+# Формирование ответа с ошибкой
 def error(message, status):
     return jsonify({"error": message}), status
 
 
-# GET: получение всех задач
+# Получение списка всех задач
 @app.get("/tasks")
 def get_tasks():
-    tasks = Task.query.order_by(Task.id).all()
+    tasks = Task.query.all()
     return jsonify([task_to_dict(task) for task in tasks])
 
 
-# GET: получение одной задачи
+# Получение одной задачи
 @app.get("/tasks/<int:task_id>")
 def get_task(task_id):
     task = db.session.get(Task, task_id)
@@ -78,15 +69,12 @@ def get_task(task_id):
     return jsonify(task_to_dict(task))
 
 
-# POST: создание новой задачи
+# Создание задачи
 @app.post("/tasks")
 def create_task():
-    data = request.get_json(silent=True)
+    data = request.get_json(silent=True) or {}
 
-    if not data or not isinstance(data.get("title"), str):
-        return error("title is required", 400)
-
-    title = data["title"].strip()
+    title = str(data.get("title", "")).strip()
     status = data.get("status", "open")
     project_id = data.get("project_id")
 
@@ -96,8 +84,13 @@ def create_task():
     if status not in ALLOWED_STATUSES:
         return error("invalid status", 400)
 
-    if project_id is None or db.session.get(Project, project_id) is None:
-        return error("project not found", 400)
+    if project_id is None:
+        return error("project_id is required", 400)
+
+    project = db.session.get(Project, project_id)
+
+    if project is None:
+        return error("project not found", 404)
 
     task = Task(
         title=title,
@@ -111,7 +104,7 @@ def create_task():
     return jsonify(task_to_dict(task)), 201
 
 
-# PUT: обновление существующей задачи
+# Обновление задачи
 @app.put("/tasks/<int:task_id>")
 def update_task(task_id):
     task = db.session.get(Task, task_id)
@@ -119,16 +112,15 @@ def update_task(task_id):
     if task is None:
         return error("task not found", 404)
 
-    data = request.get_json(silent=True)
-
-    if not data:
-        return error("JSON body is required", 400)
+    data = request.get_json(silent=True) or {}
 
     if "title" in data:
-        if not isinstance(data["title"], str) or not data["title"].strip():
-            return error("title must not be empty", 400)
+        title = str(data["title"]).strip()
 
-        task.title = data["title"].strip()
+        if not title:
+            return error("title is required", 400)
+
+        task.title = title
 
     if "status" in data:
         if data["status"] not in ALLOWED_STATUSES:
@@ -137,8 +129,10 @@ def update_task(task_id):
         task.status = data["status"]
 
     if "project_id" in data:
-        if db.session.get(Project, data["project_id"]) is None:
-            return error("project not found", 400)
+        project = db.session.get(Project, data["project_id"])
+
+        if project is None:
+            return error("project not found", 404)
 
         task.project_id = data["project_id"]
 
@@ -147,7 +141,7 @@ def update_task(task_id):
     return jsonify(task_to_dict(task))
 
 
-# DELETE: удаление задачи
+# Удаление задачи
 @app.delete("/tasks/<int:task_id>")
 def delete_task(task_id):
     task = db.session.get(Task, task_id)
@@ -161,5 +155,81 @@ def delete_task(task_id):
     return "", 204
 
 
+# Создание проекта
+@app.post("/projects")
+def create_project():
+    data = request.get_json(silent=True) or {}
+
+    name = str(data.get("name", "")).strip()
+
+    if not name:
+        return error("name is required", 400)
+
+    project = Project(name=name)
+
+    db.session.add(project)
+    db.session.commit()
+
+    return jsonify({
+        "id": project.id,
+        "name": project.name
+    }), 201
+
+
+# Получение задач проекта
+@app.get("/projects/<int:project_id>/tasks")
+def project_tasks(project_id):
+    project = db.session.get(Project, project_id)
+
+    if project is None:
+        return error("project not found", 404)
+
+    return jsonify([
+        task_to_dict(task) for task in project.tasks
+    ])
+
+
+# Добавление комментария к задаче
+@app.post("/tasks/<int:task_id>/comments")
+def add_comment(task_id):
+    task = db.session.get(Task, task_id)
+
+    data = request.get_json(silent=True) or {}
+    text = str(data.get("text", "")).strip()
+
+    if task is None:
+        return error("task not found", 404)
+
+    if not text:
+        return error("text is required", 400)
+
+    comment = Comment(text=text, task_id=task_id)
+
+    db.session.add(comment)
+    db.session.commit()
+
+    return jsonify({
+        "id": comment.id,
+        "text": comment.text
+    }), 201
+
+
+# Получение комментариев задачи
+@app.get("/tasks/<int:task_id>/comments")
+def get_comments(task_id):
+    task = db.session.get(Task, task_id)
+
+    if task is None:
+        return error("task not found", 404)
+
+    return jsonify([
+        {"id": comment.id, "text": comment.text}
+        for comment in task.comments
+    ])
+
+
+# Запуск приложения
 if __name__ == "__main__":
+    init_database()
     app.run(debug=False)
+
