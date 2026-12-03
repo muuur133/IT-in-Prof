@@ -3,7 +3,8 @@ from pathlib import Path
 
 from flask import Flask, jsonify, request
 
-from models import Project, Task, Comment, db
+from models import Project, Task, Comment, User, db
+from auth import auth_bp, bcrypt
 
 
 app = Flask(__name__)
@@ -17,7 +18,12 @@ app.config["SQLALCHEMY_DATABASE_URI"] = (
 )
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
+# Инициализация расширений
 db.init_app(app)
+bcrypt.init_app(app)
+
+# Подключение Blueprint авторизации
+app.register_blueprint(auth_bp)
 
 
 # Допустимые статусы задач
@@ -232,4 +238,3 @@ def get_comments(task_id):
 if __name__ == "__main__":
     init_database()
     app.run(debug=False)
-
