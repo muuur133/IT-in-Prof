@@ -1,0 +1,30 @@
+name: CI
+
+on: [push, pull_request]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Find project folder
+        run: |
+          PROJECT_DIR=$(find . -type d -name taskflow | head -n 1)
+          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+
+      - name: Install dependencies
+        run: |
+          python -m pip install -r "$PROJECT_DIR/requirements.txt"
+          python -m pip install flake8
+
+      - name: Check Python syntax
+        run: python -m compileall "$PROJECT_DIR/backend"
+
+      - name: Check code style
+        run: flake8 "$PROJECT_DIR/backend" --max-line-length=120

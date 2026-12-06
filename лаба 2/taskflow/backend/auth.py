@@ -55,4 +55,3 @@ def login():
         "message": "login successful",
         "user_id": user.id
     })
-

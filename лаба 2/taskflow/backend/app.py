@@ -1,13 +1,26 @@
-
+import logging
 from pathlib import Path
 
 from flask import Flask, jsonify, request
 
-from models import Project, Task, Comment, User, db
+from models import Project, Task, Comment, db
 from auth import auth_bp, bcrypt
 
 
 app = Flask(__name__)
+
+# Настройка логирования
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(message)s",
+    handlers=[
+        logging.FileHandler("app.log", encoding="utf-8"),
+        logging.StreamHandler()
+    ]
+)
+
+app.logger.info("TaskFlow started")
+
 
 # Настройка базы данных SQLite
 instance_dir = Path(app.instance_path)
@@ -18,12 +31,28 @@ app.config["SQLALCHEMY_DATABASE_URI"] = (
 )
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
+
 # Инициализация расширений
 db.init_app(app)
 bcrypt.init_app(app)
 
+
 # Подключение Blueprint авторизации
 app.register_blueprint(auth_bp)
+
+
+# Обработчик ошибки 404
+@app.errorhandler(404)
+def not_found(error):
+    app.logger.warning("Page not found")
+    return jsonify({"error": "not found"}), 404
+
+
+# Обработчик ошибки 500
+@app.errorhandler(500)
+def server_error(error):
+    app.logger.exception("Unhandled server error")
+    return jsonify({"error": "internal server error"}), 500
 
 
 # Допустимые статусы задач
