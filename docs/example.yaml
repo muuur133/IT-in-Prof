@@ -1,0 +1,7 @@
+﻿tasks:
+  - id: 1
+    title: ╨б╨╛╨╖╨┤╨░╤В╤М ╤А╨╡╨┐╨╛╨╖╨╕╤В╨╛╤А╨╕╨╣
+    status: done
+  - id: 2
+    title: ╨Э╨░╨┐╨╕╤Б╨░╤В╤М API
+    status: in_progress
